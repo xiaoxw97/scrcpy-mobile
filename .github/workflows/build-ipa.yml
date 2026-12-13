@@ -122,6 +122,16 @@ jobs:
           # without its programs instead.
           sed -i '' 's/cmake .. -G Xcode/cmake .. -G Xcode -DZSTD_BUILD_PROGRAMS=OFF/' \
             external/adb-mobile/porting/scripts/make-zstd.sh
+          # CMakeLists.protobuf.txt's hand-rolled source glob compiles only
+          # absl/flags/*.cc, but absl::flags_internal::FlagImpl (Read/Write/
+          # SetCallback/ReadOneBool/ReadOneWord/AssertValidType, its vtable)
+          # and kStrippedFlagHelp are defined in absl/flags/internal/*.cc.
+          # Without them the app link dies with "Undefined symbols:
+          # FlagImpl::*, vtable for FlagImpl, kStrippedFlagHelp" referenced
+          # from libprotobuf.a's own parse.o/flags.o members. Add the missing
+          # directory to the glob.
+          perl -i -pe 's{(^\s*\.\./\.\./external/protobuf/third_party/abseil-cpp/absl/flags/\*\.cc)$}{$1\n        ../../external/protobuf/third_party/abseil-cpp/absl/flags/internal/*.cc}' \
+            external/adb-mobile/porting/cmake/CMakeLists.protobuf.txt
           make -C porting adb-mobile
           # Xcode 16's new linker cannot pull the protobuf/abseil archive
           # members (message_lite.o, arenastring.o, absl log_message.o) out
@@ -139,6 +149,21 @@ jobs:
             $(ls *.a | grep -vE '^(libadb-full|libprotobuf)\.a$')
           mv -f libadb-full-relink.a libadb-full.a
           cp -f libadb-full.a "$LIBDIR/libadb-full.a"
+          # Same archive problem applies to libprotobuf.a itself: the Xcode
+          # generator's archive is not reliably scannable by Xcode 16's new
+          # linker (lazy extraction of message_lite.o / arenastring.o /
+          # log_message.o fails even while libadb-full.a members demand their
+          # symbols, and a -force_load that follows a plain -lprotobuf on the
+          # same file is deduped to a no-op). Rebuild the archive with libtool
+          # — libtool-made archives (libadb-full.a above) extract reliably —
+          # and keep -force_load in the Xcode project as the archive's only
+          # introduction on the link line.
+          PBOUT="$PWD"
+          rm -rf protobuf-extract && mkdir -p protobuf-extract
+          (cd protobuf-extract && ar x "$PBOUT/libprotobuf.a" && libtool -static -o "$PBOUT/libprotobuf-rel.a" *.o)
+          mv -f libprotobuf-rel.a libprotobuf.a
+          rm -rf protobuf-extract
+          cp -f libprotobuf.a "$LIBDIR/libprotobuf.a"
           cd "$GITHUB_WORKSPACE"
 
       - name: Build libSDL3.a

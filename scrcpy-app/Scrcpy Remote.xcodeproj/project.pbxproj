@@ -815,7 +815,6 @@
 				MARKETING_VERSION = 4.6.0;
 				OTHER_LDFLAGS = (
 					"-ladb-full",
-					"-lprotobuf",
 					"-Wl,-force_load,$(SRCROOT)/../porting/libs/$(PLATFORM_NAME)/$(ARCHS)/libprotobuf.a",
 					"-framework",
 					CoreBluetooth,
@@ -878,7 +877,6 @@
 				MARKETING_VERSION = 4.6.0;
 				OTHER_LDFLAGS = (
 					"-ladb-full",
-					"-lprotobuf",
 					"-Wl,-force_load,$(SRCROOT)/../porting/libs/$(PLATFORM_NAME)/$(ARCHS)/libprotobuf.a",
 					"-framework",
 					CoreBluetooth,
