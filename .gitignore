@@ -44,6 +44,8 @@
 
 # Kernel Module Compile Results
 *.mod*
+# Go module definition files must be tracked
+!porting/libtsnet/go.mod
 *.cmd
 .tmp_versions/
 modules.order
