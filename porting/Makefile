@@ -12,6 +12,11 @@ adb-mobile: mkdir-output
 	cp -av ../external/adb-mobile/output/iphoneos/arm64/libadb-full.a ./libs/iphoneos/arm64
 	cp -av ../external/adb-mobile/output/iphonesimulator/arm64/libadb-full.a ./libs/iphonesimulator/arm64
 	cp -av ../external/adb-mobile/output/iphonesimulator/x86_64/libadb-full.a ./libs/iphonesimulator/x86_64
+	# The app links -lprotobuf explicitly: ld64 could not resolve the protobuf/absl
+	# symbols referenced by adb_wifi.pb.cc from the merged libadb-full.a archive.
+	cp -av ../external/adb-mobile/output/iphoneos/arm64/libprotobuf.a ./libs/iphoneos/arm64
+	cp -av ../external/adb-mobile/output/iphonesimulator/arm64/libprotobuf.a ./libs/iphonesimulator/arm64
+	cp -av ../external/adb-mobile/output/iphonesimulator/x86_64/libprotobuf.a ./libs/iphonesimulator/x86_64
 	cp -av ../external/adb-mobile/output/include/adb_public.h ./libs/include
 
 libsdl: mkdir-output

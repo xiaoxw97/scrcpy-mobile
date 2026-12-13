@@ -815,6 +815,7 @@
 				MARKETING_VERSION = 4.6.0;
 				OTHER_LDFLAGS = (
 					"-ladb-full",
+					"-lprotobuf",
 					"-framework",
 					CoreBluetooth,
 					"-ObjC",
@@ -876,6 +877,7 @@
 				MARKETING_VERSION = 4.6.0;
 				OTHER_LDFLAGS = (
 					"-ladb-full",
+					"-lprotobuf",
 					"-framework",
 					CoreBluetooth,
 					"-ObjC",
