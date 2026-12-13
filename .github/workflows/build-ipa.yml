@@ -123,13 +123,43 @@ jobs:
       - name: Build libscrcpy.a
         run: |
           cd porting
+          # scrcpy's common.h #includes "config.h", which upstream generates
+          # with meson's configure_file() into the build tree (scrcpy/x/app on
+          # the author's machine). The self-contained cmake build skips meson,
+          # so emit the same definitions meson would produce for a
+          # non-portable darwin build of scrcpy v4.0 (all values mirror
+          # app/meson.build; every consumer uses #ifdef/#ifndef).
+          cat > cmake/config.h <<'EOF'
+          #define HAVE_STRDUP
+          #define HAVE_ASPRINTF
+          #define HAVE_VASPRINTF
+          #define HAVE_NRAND48
+          #define HAVE_JRAND48
+          #define HAVE_REALLOCARRAY
+          #define HAVE_SOCK_CLOEXEC
+          #define SCRCPY_VERSION "4.0"
+          #define PREFIX "/usr/local"
+          /* #undef PORTABLE */
+          #define DEFAULT_LOCAL_PORT_RANGE_FIRST 27183
+          #define DEFAULT_LOCAL_PORT_RANGE_LAST 27199
+          /* #undef SERVER_DEBUGGER */
+          /* #undef HAVE_V4L2 */
+          /* #undef HAVE_USB */
+          EOF
           for target in iphoneos/arm64:OS64 iphonesimulator/arm64:SIMULATORARM64 iphonesimulator/x86_64:SIMULATOR64; do
             target=$target output_dir=./libs bash scripts/make-scrcpy.sh
           done
           cp -v include/*.h ./libs/include || true
 
       - name: Build libtsnet-forwarder.a (Go/Tailscale)
-        run: make -C porting tsnet-forwarder
+        run: |
+          # The committed go.sum is incomplete for the module graph
+          # (cilium/ebpf v0.15.0 needs the go.mod hash of
+          # github.com/google/go-cmp@v0.5.9, which is not recorded), so the
+          # first `go build` aborts before compiling anything. Regenerate the
+          # sums once; the three CGO targets then build normally.
+          (cd porting/libtsnet && go mod tidy)
+          make -C porting tsnet-forwarder
 
       - name: List built static libraries
         run: find porting/libs -name "*.a" | sort
