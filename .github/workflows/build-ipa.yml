@@ -80,6 +80,16 @@ jobs:
           cmake --install build/protobuf-host
           export PATH="$PWD/porting/host-prefix/bin:$PATH"
           protoc --version
+          # android-tools wires PkgConfig::{libbrotli*,liblz4,libzstd,libpcre2-8}
+          # only into the `adb` executable target, but make-adb.sh builds the
+          # `libadb` static lib, which compiles compression_utils.h /
+          # incremental_server.cpp without those include dirs; libziparchive
+          # additionally needs gtest/gtest_prod.h. On arm64 runners Homebrew's
+          # /opt/homebrew/include is not in clang's default search path, so
+          # expose the Homebrew + googletest headers via CPATH (headers only;
+          # the final app link uses the iOS-built static libs from output/).
+          brew install brotli lz4 zstd pcre2 libusb googletest
+          export CPATH="/opt/homebrew/include:$(brew --prefix googletest)/include"
           make -C porting adb-mobile
 
       - name: Build libSDL3.a
