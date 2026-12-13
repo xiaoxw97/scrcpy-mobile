@@ -90,6 +90,16 @@ jobs:
           # the final app link uses the iOS-built static libs from output/).
           brew install brotli lz4 zstd pcre2 libusb googletest
           export CPATH="/opt/homebrew/include:$(brew --prefix googletest)/include"
+          # make-zstd.sh expects porting/cmake/CMakeLists.zstd.txt (missing from
+          # the submodule) to replace zstd's programs/CMakeLists.txt; with the
+          # stock file the install(TARGETS zstd) rule errors out under the iOS
+          # toolchain ("no BUNDLE DESTINATION for MACOSX_BUNDLE"), cmake
+          # configure aborts and libzstd.a is never built. libadb's
+          # file_sync_client references ZSTD_* symbols, and the app links only
+          # -ladb-full, so the zstd static lib must be merged in. Build zstd
+          # without its programs instead.
+          sed -i '' 's/cmake .. -G Xcode/cmake .. -G Xcode -DZSTD_BUILD_PROGRAMS=OFF/' \
+            external/adb-mobile/porting/scripts/make-zstd.sh
           make -C porting adb-mobile
 
       - name: Build libSDL3.a

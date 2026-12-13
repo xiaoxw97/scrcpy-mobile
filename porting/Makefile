@@ -5,7 +5,7 @@ scrcpy-config:
 		meson setup x --reconfigure --buildtype=release --strip -Db_lto=true -Dusb=false
 
 mkdir-output:
-	[[ ! -d libs ]] && mkdir -pv libs || echo ""
+	mkdir -pv libs/iphoneos/arm64 libs/iphonesimulator/arm64 libs/iphonesimulator/x86_64 libs/include
 
 adb-mobile: mkdir-output
 	make -C ../external/adb-mobile
