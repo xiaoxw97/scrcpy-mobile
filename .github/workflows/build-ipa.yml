@@ -61,6 +61,15 @@ jobs:
           git -C "$PROTO_SRC" fetch origin tag v28.3 --no-tags --depth=1 || echo "v28.3 tag already available"
           git -C "$PROTO_SRC" checkout v28.3
           git -C "$PROTO_SRC" submodule update --init --recursive --depth=1
+          # clang 18+ (Xcode 16.3+ ships AppleClang 17) no longer ignores
+          # '-msse4.1' when compiling for arm64-apple-darwin; it errors with
+          # "unsupported option '-msse4.1' for target 'arm64-apple-darwin…'".
+          # Abseil's APPLE/Clang branch emits the x86_64 Randen HWAES flags via
+          # -Xarch_x86_64, but clang 18+ still rejects them on arm64-only
+          # invocations, breaking the protobuf host build on the macos-15
+          # runner. Protobuf does not use absl::random, so force the Randen
+          # HWAES copts off (randen falls back to the slow path).
+          printf '\n# CI patch: clang 18+ rejects -msse4.1 on arm64; protobuf does not use absl::random\nset(ABSL_RANDOM_RANDEN_COPTS "")\n' >> "$PROTO_SRC/third_party/abseil-cpp/absl/copts/AbseilConfigureCopts.cmake"
           cmake -S "$PROTO_SRC" -B build/protobuf-host \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX="$PWD/porting/host-prefix" \
