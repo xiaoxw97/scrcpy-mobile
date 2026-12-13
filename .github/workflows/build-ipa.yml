@@ -29,7 +29,9 @@ jobs:
 
       - name: Install build tools
         run: |
-          brew install gas-preprocessor
+          sudo curl -fL https://raw.githubusercontent.com/libav/gas-preprocessor/master/gas-preprocessor.pl -o /usr/local/bin/gas-preprocessor.pl
+          sudo chmod +x /usr/local/bin/gas-preprocessor.pl
+          gas-preprocessor.pl --help >/dev/null 2>&1 || true
           command -v go >/dev/null 2>&1 || brew install go
 
       # ---------- porting static libraries ----------
