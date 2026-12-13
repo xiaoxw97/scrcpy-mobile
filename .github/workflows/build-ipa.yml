@@ -36,7 +36,17 @@ jobs:
 
       # ---------- porting static libraries ----------
       - name: Build libadb-full.a (ADB protocol)
-        run: make -C porting adb-mobile
+        run: |
+          # protoc 28.3 CLI - adb-mobile refuses any other version, and
+          # make-protobuf.sh checks out the matching source tag by version.
+          curl -fL https://github.com/protocolbuffers/protobuf/releases/download/v28.3/protoc-28.3-osx-aarch_64.zip -o /tmp/protoc.zip
+          sudo unzip -oq /tmp/protoc.zip -d /usr/local
+          protoc --version
+          # CI checkouts may be shallow: make-protobuf.sh needs the v28.3 tag,
+          # and pins third_party/abseil-cpp to 20240722.0.
+          git -C external/adb-mobile/external/protobuf fetch origin tag v28.3 --no-tags --depth=1 || echo "v28.3 tag already available"
+          git -C external/adb-mobile/external/protobuf/third_party/abseil-cpp fetch --unshallow || echo "abseil history already complete"
+          make -C porting adb-mobile
 
       - name: Build libSDL3.a
         run: make -C porting libsdl
