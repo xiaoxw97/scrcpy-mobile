@@ -24,8 +24,8 @@ jobs:
       - name: System info
         run: |
           xcodebuild -version
-          go version
-          cmake --version | head -n 1
+          command -v go >/dev/null 2>&1 && go version || echo "go: not installed (will be installed next step)"
+          cmake --version | head -n 1 || true
 
       - name: Install build tools
         run: |
