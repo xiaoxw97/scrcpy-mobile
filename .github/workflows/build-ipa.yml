@@ -1,0 +1,115 @@
+name: Build Unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+concurrency:
+  group: build-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build unsigned IPA (iOS device)
+    runs-on: macos-14
+    timeout-minutes: 300
+
+    steps:
+      - name: Checkout (with all submodules)
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: System info
+        run: |
+          xcodebuild -version
+          go version
+          cmake --version | head -n 1
+
+      - name: Install build tools
+        run: |
+          brew install gas-preprocessor
+          command -v go >/dev/null 2>&1 || brew install go
+
+      # ---------- porting static libraries ----------
+      - name: Build libadb-full.a (ADB protocol)
+        run: make -C porting adb-mobile
+
+      - name: Build libSDL3.a
+        run: make -C porting libsdl
+
+      - name: Build FFmpeg (libav*/libsw*.a)
+        run: make -C porting ffmpeg
+
+      - name: Build OpenSSL (libssl.a / libcrypto.a)
+        run: make -C porting openssl
+
+      - name: Build libvncclient.a (VNC client)
+        run: make -C porting vncclient
+
+      # The porting/Makefile "scrcpy" target runs a meson step that is not
+      # needed on CI (the cmake build below is self-contained), so drive
+      # scripts/make-scrcpy.sh directly.
+      - name: Build libscrcpy.a
+        run: |
+          cd porting
+          for target in iphoneos/arm64:OS64 iphonesimulator/arm64:SIMULATORARM64 iphonesimulator/x86_64:SIMULATOR64; do
+            target=$target output_dir=./libs bash scripts/make-scrcpy.sh
+          done
+          cp -v include/*.h ./libs/include || true
+
+      - name: Build libtsnet-forwarder.a (Go/Tailscale)
+        run: make -C porting tsnet-forwarder
+
+      - name: List built static libraries
+        run: find porting/libs -name "*.a" | sort
+
+      # The Xcode project links FFmpeg through relative file references that
+      # resolve to ~/Downloads/ffmpeg-ios (the author's machine layout), so
+      # stage a copy of the device libs there for the linker.
+      - name: Stage FFmpeg libs where the project expects them
+        run: |
+          mkdir -p "$HOME/Downloads/ffmpeg-ios/FFmpeg/libs" "$HOME/Downloads/ffmpeg-ios/FFmpeg/libavutil"
+          cp -v porting/libs/iphoneos/arm64/libavcodec.a \
+                porting/libs/iphoneos/arm64/libavdevice.a \
+                porting/libs/iphoneos/arm64/libavfilter.a \
+                porting/libs/iphoneos/arm64/libavformat.a \
+                porting/libs/iphoneos/arm64/libswresample.a \
+                porting/libs/iphoneos/arm64/libswscale.a \
+                porting/libs/iphoneos/arm64/libavutil.a \
+                "$HOME/Downloads/ffmpeg-ios/FFmpeg/libs/"
+          cp -v porting/libs/iphoneos/arm64/libavutil.a "$HOME/Downloads/ffmpeg-ios/FFmpeg/libavutil/"
+
+      # ---------- app ----------
+      - name: Build app (unsigned, iOS device)
+        run: |
+          xcodebuild \
+            -project "scrcpy-app/Scrcpy Remote.xcodeproj" \
+            -scheme "Scrcpy Remote" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            build
+
+      - name: Package IPA
+        run: |
+          APP="build/DerivedData/Build/Products/Release-iphoneos/Scrcpy Remote.app"
+          test -d "$APP" || { ls build/DerivedData/Build/Products/ 2>/dev/null; exit 1; }
+          rm -rf build/Payload
+          mkdir -p build/Payload
+          cp -R "$APP" build/Payload/
+          (cd build && zip -qry "Scrcpy-Remote-unsigned.ipa" Payload)
+          ls -lh build/*.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Scrcpy-Remote-unsigned-ipa
+          path: build/Scrcpy-Remote-unsigned.ipa
+          if-no-files-found: error
