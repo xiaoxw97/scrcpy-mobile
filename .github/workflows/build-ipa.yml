@@ -37,6 +37,9 @@ jobs:
           sudo chmod +x /usr/local/bin/gas-preprocessor.pl
           gas-preprocessor.pl --help >/dev/null 2>&1 || true
           command -v go >/dev/null 2>&1 || brew install go
+          # FFmpeg's x86_64 simulator build requires nasm for hand-optimized
+          # assembly; the runner image does not ship it.
+          command -v nasm >/dev/null 2>&1 || brew install nasm
 
       # ---------- porting static libraries ----------
       - name: Build libadb-full.a (ADB protocol)
