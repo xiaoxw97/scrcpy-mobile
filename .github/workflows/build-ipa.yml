@@ -149,21 +149,25 @@ jobs:
             $(ls *.a | grep -vE '^(libadb-full|libprotobuf)\.a$')
           mv -f libadb-full-relink.a libadb-full.a
           cp -f libadb-full.a "$LIBDIR/libadb-full.a"
-          # Same archive problem applies to libprotobuf.a itself: the Xcode
-          # generator's archive is not reliably scannable by Xcode 16's new
-          # linker (lazy extraction of message_lite.o / arenastring.o /
-          # log_message.o fails even while libadb-full.a members demand their
-          # symbols, and a -force_load that follows a plain -lprotobuf on the
-          # same file is deduped to a no-op). Rebuild the archive with libtool
-          # — libtool-made archives (libadb-full.a above) extract reliably —
-          # and keep -force_load in the Xcode project as the archive's only
-          # introduction on the link line.
-          PBOUT="$PWD"
-          rm -rf protobuf-extract && mkdir -p protobuf-extract
-          (cd protobuf-extract && ar x "$PBOUT/libprotobuf.a" && libtool -static -o "$PBOUT/libprotobuf-rel.a" *.o)
-          mv -f libprotobuf-rel.a libprotobuf.a
-          rm -rf protobuf-extract
-          cp -f libprotobuf.a "$LIBDIR/libprotobuf.a"
+          # Archive-based introduction of the protobuf objects proved unreliable
+          # across runs 22-25: both Xcode 16 linkers (ld_prime and ld_classic)
+          # failed the app link with a rotating subset of "Undefined symbols:
+          # MessageLite::ParseFromString, LogMessageFatal,
+          # LogMessage::CopyToEncodedBuffer, ArenaStringPtr::Set" — first from
+          # the mega-archive, then from the standalone libprotobuf.a under
+          # -lprotobuf, then under -force_load, and finally under -force_load
+          # of the ar-x/libtool-rebuilt archive (same inputs, different missing
+          # symbols per run). Stop relying on archive member selection
+          # entirely: extract the archive's object files and hand them to the
+          # linker as a -filelist (see OTHER_LDFLAGS in the Xcode project) —
+          # object files on the link line cannot be skipped. (The CMake-Xcode
+          # archive disambiguates colliding member basenames with content-hash
+          # suffixes, so extraction names are unique.)
+          PROTOBJ="$LIBDIR/protobuf-objects"
+          rm -rf "$PROTOBJ" && mkdir -p "$PROTOBJ"
+          (cd "$PROTOBJ" && ar x "$LIBDIR/libprotobuf.a")
+          for f in "$PROTOBJ"/*.o; do echo "$f"; done > "$LIBDIR/protobuf-objects.list"
+          ls "$PROTOBJ" | wc -l
           cd "$GITHUB_WORKSPACE"
 
       - name: Build libSDL3.a
