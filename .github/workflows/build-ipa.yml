@@ -133,42 +133,79 @@ jobs:
           perl -i -pe 's{(^\s*\.\./\.\./external/protobuf/third_party/abseil-cpp/absl/flags/\*\.cc)$}{$1\n        ../../external/protobuf/third_party/abseil-cpp/absl/flags/internal/*.cc}' \
             external/adb-mobile/porting/cmake/CMakeLists.protobuf.txt
           make -C porting adb-mobile
-          # Xcode 16's new linker cannot pull the protobuf/abseil archive
-          # members (message_lite.o, arenastring.o, absl log_message.o) out
-          # of the merged libadb-full.a mega-archive, and re-scanning the
-          # standalone libprotobuf.a does not satisfy them either; the app
-          # link dies with "Undefined symbols: MessageLite::ParseFromString
-          # (absl::string_view), ArenaStringPtr::Set, LogMessageFatal,
-          # LogMessage::CopyToEncodedBuffer". Rebuild libadb-full.a WITHOUT
-          # the embedded libprotobuf.a so no duplicate members exist, and
-          # let the app target force-load the standalone porting/libs
-          # libprotobuf.a instead (see OTHER_LDFLAGS in the Xcode project).
+          # Xcode 16's linkers cannot reliably pull the protobuf/abseil archive
+          # members (message_lite.o, arenastring.o, absl log_message.o) out of
+          # the merged libadb-full.a mega-archive. Rebuild libadb-full.a
+          # WITHOUT the embedded libprotobuf.a so no duplicate members exist;
+          # the protobuf/abseil objects are supplied to the app link separately
+          # via the stock protobuf build + -filelist below.
           LIBDIR="$PWD/porting/libs/iphoneos/arm64"
           cd external/adb-mobile/output/iphoneos/arm64
           libtool -static -o libadb-full-relink.a \
             $(ls *.a | grep -vE '^(libadb-full|libprotobuf)\.a$')
           mv -f libadb-full-relink.a libadb-full.a
           cp -f libadb-full.a "$LIBDIR/libadb-full.a"
-          # Archive-based introduction of the protobuf objects proved unreliable
-          # across runs 22-25: both Xcode 16 linkers (ld_prime and ld_classic)
-          # failed the app link with a rotating subset of "Undefined symbols:
-          # MessageLite::ParseFromString, LogMessageFatal,
-          # LogMessage::CopyToEncodedBuffer, ArenaStringPtr::Set" — first from
-          # the mega-archive, then from the standalone libprotobuf.a under
-          # -lprotobuf, then under -force_load, and finally under -force_load
-          # of the ar-x/libtool-rebuilt archive (same inputs, different missing
-          # symbols per run). Stop relying on archive member selection
-          # entirely: extract the archive's object files and hand them to the
-          # linker as a -filelist (see OTHER_LDFLAGS in the Xcode project) —
-          # object files on the link line cannot be skipped. (The CMake-Xcode
-          # archive disambiguates colliding member basenames with content-hash
-          # suffixes, so extraction names are unique.)
+          # The glob-built iOS libprotobuf.a never satisfied the adb-side
+          # protobuf/abseil references across runs 22-26 (MessageLite::
+          # ParseFromString, LogMessageFatal, CopyToEncodedBuffer,
+          # ArenaStringPtr::Set, FlagImpl::* — a rotating subset, under every
+          # link strategy: mega-archive member, standalone -lprotobuf scan,
+          # -force_load, raw extracted-object -filelist). Rebuild the device
+          # protobuf objects with protobuf v28.3's STOCK CMake instead: it
+          # compiles the complete protobuf + abseil + utf8_range source set
+          # from the SAME abseil checkout (20240722.0) whose headers the adb
+          # objects consume via porting/host-prefix, so the lts_20240722
+          # inline namespace matches by construction.
+          cd "$GITHUB_WORKSPACE"
+          # make-protobuf.sh overwrote protobuf's root CMakeLists.txt with
+          # the glob file; restore the stock one before configuring.
+          git -C "$PROTO_SRC" checkout -- CMakeLists.txt
+          # Re-apply the Randen HWAES copts patch (reverted above only so
+          # make-protobuf.sh's `git submodule update` can reset the submodule).
+          # The stock build uses abseil's own CMake, whose APPLE/Clang branch
+          # emits -Xarch_x86_64 Randen flags that clang 18+ rejects on arm64.
+          printf '\n# CI patch: clang 18+ rejects -msse4.1 on arm64; protobuf does not use absl::random\nset(ABSL_RANDOM_RANDEN_COPTS "")\n' >> "$PROTO_SRC/third_party/abseil-cpp/absl/copts/AbseilConfigureCopts.cmake"
+          echo "abseil for iOS protobuf: $(git -C "$PROTO_SRC/third_party/abseil-cpp" log --oneline -1)"
+          cmake -S "$PROTO_SRC" -B build/protobuf-ios \
+            -DCMAKE_TOOLCHAIN_FILE="$PWD/external/adb-mobile/ios-cmake/ios.toolchain.cmake" \
+            -DPLATFORM=OS64 \
+            -DDEPLOYMENT_TARGET=12.0 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -Dprotobuf_BUILD_TESTS=OFF \
+            -Dprotobuf_BUILD_SHARED_LIBS=OFF \
+            -Dprotobuf_BUILD_PROTOC_BINARIES=OFF \
+            -Dprotobuf_ABSL_PROVIDER=module
+          cmake --build build/protobuf-ios --parallel 6
+          echo "stock archives: $(find build/protobuf-ios -name '*.a' ! -name '*lite*' | wc -l)"
+          # Hand the stock build's object files to the linker as a raw
+          # -filelist (see OTHER_LDFLAGS in the Xcode project); objects on the
+          # link line cannot be skipped. One subdir per input archive keeps
+          # duplicate member basenames from colliding during extraction, and
+          # libprotobuf-lite is skipped because it recompiles the same sources
+          # as libprotobuf (duplicate symbols).
+          LIBDIR="$PWD/porting/libs/iphoneos/arm64"
+          rm -f "$LIBDIR/libprotobuf.a"
           PROTOBJ="$LIBDIR/protobuf-objects"
           rm -rf "$PROTOBJ" && mkdir -p "$PROTOBJ"
-          (cd "$PROTOBJ" && ar x "$LIBDIR/libprotobuf.a")
-          for f in "$PROTOBJ"/*.o; do echo "$f"; done > "$LIBDIR/protobuf-objects.list"
-          ls "$PROTOBJ" | wc -l
-          cd "$GITHUB_WORKSPACE"
+          idx=0
+          for a in $(find "$PWD/build/protobuf-ios" -name '*.a' ! -name '*lite*'); do
+            idx=$((idx + 1))
+            mkdir "$PROTOBJ/$idx"
+            (cd "$PROTOBJ/$idx" && ar x "$a")
+          done
+          find "$PROTOBJ" -name '*.o' > "$LIBDIR/protobuf-objects.list"
+          echo "extracted objects: $(find "$PROTOBJ" -name '*.o' | wc -l)"
+          # Fail fast (with diagnostics) if an adb-referenced symbol is still
+          # not defined by the extracted objects.
+          for sym in ParseFromString LogMessageFatal ArenaStringPtr CopyToEncodedBuffer FlagImpl; do
+            n=$(find "$PROTOBJ" -name '*.o' -print0 | xargs -0 nm -A 2>/dev/null | grep -cE " [TtWwDdBbSsVv] _.*$sym" || true)
+            echo "$sym definitions: $n"
+            if [ "$n" -eq 0 ]; then
+              echo "::error::$sym is not defined by any extracted protobuf object"
+              find "$PROTOBJ" -name '*.o' -print0 | xargs -0 nm -A 2>/dev/null | grep -m 20 "$sym" || true
+              exit 1
+            fi
+          done
 
       - name: Build libSDL3.a
         run: make -C porting libsdl
