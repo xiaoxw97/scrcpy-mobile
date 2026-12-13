@@ -183,6 +183,13 @@ jobs:
       # ---------- app ----------
       - name: Build app (unsigned, iOS device)
         run: |
+          # ScrcpyRuntime.m imports "app/config.h", which resolves through the
+          # project's "$(SRCROOT)/../scrcpy/x" header search path (the meson
+          # build-tree location on the author's machine; absent in CI). Reuse
+          # the config.h generated for the libscrcpy build — the app only
+          # reads SCRCPY_VERSION from it.
+          mkdir -p scrcpy/x/app
+          cp porting/cmake/config.h scrcpy/x/app/config.h
           xcodebuild \
             -project "scrcpy-app/Scrcpy Remote.xcodeproj" \
             -scheme "Scrcpy Remote" \
