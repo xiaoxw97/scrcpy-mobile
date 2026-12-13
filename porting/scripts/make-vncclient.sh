@@ -30,6 +30,14 @@ mkdir -pv build;
 cd build || exit;
 
 cp -av "$porting_root/cmake/CMakeLists.vncserver.txt" "$vncclient_source/CMakeLists.txt";
+# OpenSSL-for-iPhone builds 1.1.1w, whose dh.h pulls in ossl_typ.h (the BIGNUM
+# typedef) but not bn.h; upstream crypto_openssl.c calls BN_* for the DH
+# handshake without including <openssl/bn.h> and only compiles against OpenSSL
+# 3.x, where bn.h comes in transitively. Add the missing include so the file
+# builds against 1.1.1w (BSD sed needs a backslash-newline to embed one).
+grep -q 'openssl/bn.h' common/crypto_openssl.c || \
+  sed -i '' 's|#include <openssl/dh.h>|#include <openssl/dh.h>\
+#include <openssl/bn.h>|' common/crypto_openssl.c
 # Every optional dependency that CMake discovers from the HOST (Homebrew) is
 # unusable for iOS: the found dylibs/headers end up compiled into
 # libvncclient.a and the app link fails with undefined _gcry_*/_jpeg_*/
