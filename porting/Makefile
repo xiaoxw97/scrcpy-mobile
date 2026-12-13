@@ -27,7 +27,7 @@ vncclient: mkdir-output
 
 openssl:
 	cd ../external/OpenSSL-for-iPhone && \
-		./build-libssl.sh --disable-bitcode --targets="ios-sim-cross-x86_64 ios-sim-cross-arm64 ios-cross-arm64" && \
+		./build-libssl.sh --disable-bitcode --deprecated --targets="ios-sim-cross-x86_64 ios-sim-cross-arm64 ios-cross-arm64" && \
 		cp -av ./bin/iPhoneSimulator*-x86_64.sdk/lib/*.a ../../porting/libs/iphonesimulator/x86_64 && \
 		cp -av ./bin/iPhoneSimulator*-arm64.sdk/lib/*.a ../../porting/libs/iphonesimulator/arm64 && \
 		cp -av ./bin/iPhoneOS*-arm64.sdk/lib/*.a ../../porting/libs/iphoneos/arm64;
