@@ -30,8 +30,24 @@ mkdir -pv build;
 cd build || exit;
 
 cp -av "$porting_root/cmake/CMakeLists.vncserver.txt" "$vncclient_source/CMakeLists.txt";
+# Every optional dependency that CMake discovers from the HOST (Homebrew) is
+# unusable for iOS: the found dylibs/headers end up compiled into
+# libvncclient.a and the app link fails with undefined _gcry_*/_jpeg_*/
+# _lzo1x_* symbols (the Xcode project only links -lssl/-lcrypto alongside it).
+# Disable all optional deps: lzo falls back to the bundled minilzo and crypto
+# falls back to the OpenSSL backend below.
+# Point the OpenSSL discovery at the iOS static libs built by the
+# `openssl` porting target (porting/libs/<target>/libssl.a, headers in
+# porting/libs/include) so TLS keeps working and matches the libs the
+# VNCClient framework target actually links.
 cmake -DCMAKE_BUILD_TYPE=Debug .. -DCMAKE_TOOLCHAIN_FILE="$porting_root/../ios-cmake/ios.toolchain.cmake" \
-  -DPLATFORM="$platform" -DWITH_OPENSSL=ON -DWITH_GNUTLS=OFF;
+  -DPLATFORM="$platform" -DWITH_OPENSSL=ON -DWITH_GNUTLS=OFF \
+  -DWITH_GCRYPT=OFF -DWITH_JPEG=OFF -DWITH_LZO=OFF -DWITH_PNG=OFF \
+  -DWITH_SDL=OFF -DWITH_GTK=OFF -DWITH_LIBSSH2=OFF -DWITH_SYSTEMD=OFF \
+  -DWITH_FFMPEG=OFF -DWITH_SASL=OFF -DWITH_EXAMPLES=OFF -DWITH_TESTS=OFF \
+  -DOPENSSL_INCLUDE_DIR="$porting_root/libs/include" \
+  -DOPENSSL_SSL_LIBRARY="$target_dir/libssl.a" \
+  -DOPENSSL_CRYPTO_LIBRARY="$target_dir/libcrypto.a";
 
 cmake --build . --target vncclient;
 
