@@ -35,9 +35,10 @@ cp -av "$porting_root/cmake/CMakeLists.vncserver.txt" "$vncclient_source/CMakeLi
 # handshake without including <openssl/bn.h> and only compiles against OpenSSL
 # 3.x, where bn.h comes in transitively. Add the missing include so the file
 # builds against 1.1.1w (BSD sed needs a backslash-newline to embed one).
-grep -q 'openssl/bn.h' common/crypto_openssl.c || \
+crypto_src="$vncclient_source/common/crypto_openssl.c";
+grep -q 'openssl/bn.h' "$crypto_src" || \
   sed -i '' 's|#include <openssl/dh.h>|#include <openssl/dh.h>\
-#include <openssl/bn.h>|' common/crypto_openssl.c
+#include <openssl/bn.h>|' "$crypto_src"
 # Every optional dependency that CMake discovers from the HOST (Homebrew) is
 # unusable for iOS: the found dylibs/headers end up compiled into
 # libvncclient.a and the app link fails with undefined _gcry_*/_jpeg_*/
