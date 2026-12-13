@@ -816,6 +816,7 @@
 				OTHER_LDFLAGS = (
 					"-ladb-full",
 					"-lprotobuf",
+					"-Wl,-force_load,$(SRCROOT)/../porting/libs/$(PLATFORM_NAME)/$(ARCHS)/libprotobuf.a",
 					"-framework",
 					CoreBluetooth,
 					"-ObjC",
@@ -878,6 +879,7 @@
 				OTHER_LDFLAGS = (
 					"-ladb-full",
 					"-lprotobuf",
+					"-Wl,-force_load,$(SRCROOT)/../porting/libs/$(PLATFORM_NAME)/$(ARCHS)/libprotobuf.a",
 					"-framework",
 					CoreBluetooth,
 					"-ObjC",

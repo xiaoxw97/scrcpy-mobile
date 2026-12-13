@@ -64,6 +64,18 @@ jobs:
           git -C "$PROTO_SRC" fetch origin tag v28.3 --no-tags --depth=1 || echo "v28.3 tag already available"
           git -C "$PROTO_SRC" checkout v28.3
           git -C "$PROTO_SRC" submodule update --init --recursive --depth=1
+          # android-tools' make-protobuf.sh pins the iOS protobuf build to
+          # abseil 20240722.0 ("Fix absl version" step) — the author's proven
+          # protobuf 28.3 combination (the brew formula builds against abseil
+          # 20240722 as well). On a shallow submodule clone that tag is
+          # absent, the in-script checkout silently fails, and libprotobuf.a
+          # ends up built against the v28.3-pinned 20240116 abseil instead.
+          # Fetch the tag so the in-script checkout succeeds, and check it
+          # out here too so the host install under porting/host-prefix —
+          # whose headers the adb compile consumes via CMAKE_PREFIX_PATH —
+          # exposes the same lts_20240722 inline namespace.
+          git -C "$PROTO_SRC/third_party/abseil-cpp" fetch origin tag 20240722.0 --no-tags --depth=1 || echo "abseil 20240722.0 fetch skipped"
+          git -C "$PROTO_SRC/third_party/abseil-cpp" checkout 20240722.0 || echo "abseil 20240722.0 checkout failed; using pinned abseil"
           # clang 18+ (Xcode 16.3+ ships AppleClang 17) no longer ignores
           # '-msse4.1' when compiling for arm64-apple-darwin; it errors with
           # "unsupported option '-msse4.1' for target 'arm64-apple-darwin…'".
@@ -81,6 +93,13 @@ jobs:
             -Dprotobuf_ABSL_PROVIDER=module
           cmake --build build/protobuf-host --parallel 4
           cmake --install build/protobuf-host
+          # Revert the host-build copts patch: make-protobuf.sh re-runs
+          # `git submodule update --init --recursive` inside the protobuf
+          # repo, and that refuses to reset third_party/abseil-cpp while
+          # AbseilConfigureCopts.cmake carries local modifications (the
+          # pinned and 20240722 files differ). The iOS protobuf build does
+          # not need the patch (arm64 only, no -msse4.1 is emitted there).
+          git -C "$PROTO_SRC/third_party/abseil-cpp" checkout -- absl/copts/AbseilConfigureCopts.cmake
           export PATH="$PWD/porting/host-prefix/bin:$PATH"
           protoc --version
           # android-tools wires PkgConfig::{libbrotli*,liblz4,libzstd,libpcre2-8}
@@ -104,6 +123,23 @@ jobs:
           sed -i '' 's/cmake .. -G Xcode/cmake .. -G Xcode -DZSTD_BUILD_PROGRAMS=OFF/' \
             external/adb-mobile/porting/scripts/make-zstd.sh
           make -C porting adb-mobile
+          # Xcode 16's new linker cannot pull the protobuf/abseil archive
+          # members (message_lite.o, arenastring.o, absl log_message.o) out
+          # of the merged libadb-full.a mega-archive, and re-scanning the
+          # standalone libprotobuf.a does not satisfy them either; the app
+          # link dies with "Undefined symbols: MessageLite::ParseFromString
+          # (absl::string_view), ArenaStringPtr::Set, LogMessageFatal,
+          # LogMessage::CopyToEncodedBuffer". Rebuild libadb-full.a WITHOUT
+          # the embedded libprotobuf.a so no duplicate members exist, and
+          # let the app target force-load the standalone porting/libs
+          # libprotobuf.a instead (see OTHER_LDFLAGS in the Xcode project).
+          LIBDIR="$PWD/porting/libs/iphoneos/arm64"
+          cd external/adb-mobile/output/iphoneos/arm64
+          libtool -static -o libadb-full-relink.a \
+            $(ls *.a | grep -vE '^(libadb-full|libprotobuf)\.a$')
+          mv -f libadb-full-relink.a libadb-full.a
+          cp -f libadb-full.a "$LIBDIR/libadb-full.a"
+          cd "$GITHUB_WORKSPACE"
 
       - name: Build libSDL3.a
         run: make -C porting libsdl
