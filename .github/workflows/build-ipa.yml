@@ -136,7 +136,10 @@ jobs:
           #define HAVE_NRAND48
           #define HAVE_JRAND48
           #define HAVE_REALLOCARRAY
-          #define HAVE_SOCK_CLOEXEC
+          /* #undef HAVE_SOCK_CLOEXEC: Linux-only. macOS/iOS have neither
+             SOCK_CLOEXEC nor accept4(); defining it breaks the build
+             (net.c). Leave undefined so net.c uses its fcntl(FD_CLOEXEC)
+             fallback, which meson would also select on darwin. */
           #define SCRCPY_VERSION "4.0"
           #define PREFIX "/usr/local"
           /* #undef PORTABLE */
