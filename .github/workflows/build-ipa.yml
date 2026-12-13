@@ -43,24 +43,34 @@ jobs:
         env:
           # Homebrew's prefix is not in CMake's default search path on all
           # cmake distributions; android-tools configure resolves fmt and
-          # protobuf from there.
-          CMAKE_PREFIX_PATH: /opt/homebrew
+          # protobuf from there. porting/host-prefix carries the host
+          # protobuf 28.3 built below.
+          CMAKE_PREFIX_PATH: /opt/homebrew:${{ github.workspace }}/porting/host-prefix
         run: |
           # android-tools configure needs a system fmt
           # (vendor/CMakeLists.txt: find_package(fmt CONFIG REQUIRED)) and a
           # full protobuf 28.3 install (FindProtobuf wants libprotobuf; the
-          # protoc CLI zip only ships bin/ + include/). adb-mobile ships its
-          # own brew formula for protobuf 28.3 - the exact version its
-          # check-protobuf-version target demands, and it pours from a
-          # prebuilt bottle on Sequoia runners.
+          # protoc CLI zip only ships bin/ + include/). adb-mobile's
+          # check-protobuf-version pins exactly 28.3.
           brew install fmt
           brew unlink protobuf || true
-          brew install ./external/adb-mobile/porting/protobuf.rb
+          # Recent Homebrew rejects `brew install ./formula.rb` ("Invalid tap
+          # name: './external'"), so build host protobuf 28.3 from the
+          # submodule source instead of installing the bundled brew formula.
+          PROTO_SRC=external/adb-mobile/external/protobuf
+          git -C "$PROTO_SRC" fetch origin tag v28.3 --no-tags --depth=1 || echo "v28.3 tag already available"
+          git -C "$PROTO_SRC" checkout v28.3
+          git -C "$PROTO_SRC" submodule update --init --recursive --depth=1
+          cmake -S "$PROTO_SRC" -B build/protobuf-host \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$PWD/porting/host-prefix" \
+            -Dprotobuf_BUILD_TESTS=OFF \
+            -Dprotobuf_BUILD_SHARED_LIBS=OFF \
+            -Dprotobuf_ABSL_PROVIDER=module
+          cmake --build build/protobuf-host --parallel 4
+          cmake --install build/protobuf-host
+          export PATH="$PWD/porting/host-prefix/bin:$PATH"
           protoc --version
-          # CI checkouts may be shallow: make-protobuf.sh needs the v28.3 tag,
-          # and pins third_party/abseil-cpp to 20240722.0.
-          git -C external/adb-mobile/external/protobuf fetch origin tag v28.3 --no-tags --depth=1 || echo "v28.3 tag already available"
-          git -C external/adb-mobile/external/protobuf/third_party/abseil-cpp fetch --unshallow || echo "abseil history already complete"
           make -C porting adb-mobile
 
       - name: Build libSDL3.a
