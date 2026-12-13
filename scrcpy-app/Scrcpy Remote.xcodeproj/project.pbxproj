@@ -814,6 +814,7 @@
 				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/../porting/libs/$(PLATFORM_NAME)/$(ARCHS)";
 				MARKETING_VERSION = 4.6.0;
 				OTHER_LDFLAGS = (
+					"-ld_classic",
 					"-ladb-full",
 					"-Wl,-force_load,$(SRCROOT)/../porting/libs/$(PLATFORM_NAME)/$(ARCHS)/libprotobuf.a",
 					"-framework",
@@ -876,6 +877,7 @@
 				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/../porting/libs/$(PLATFORM_NAME)/$(ARCHS)";
 				MARKETING_VERSION = 4.6.0;
 				OTHER_LDFLAGS = (
+					"-ld_classic",
 					"-ladb-full",
 					"-Wl,-force_load,$(SRCROOT)/../porting/libs/$(PLATFORM_NAME)/$(ARCHS)/libprotobuf.a",
 					"-framework",
