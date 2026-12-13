@@ -23,4 +23,21 @@ typedef double GLclampd;
 // Because conflicted function name with adb, rename it
 #define adb_connect(...)    adb_connect__(__VA_ARGS__)
 
+// scrcpy's util/vecdeque.h and util/vector.h call reallocarray() directly.
+// glibc and the macOS SDK declare it, but the iOS SDK does not, and clang 16+
+// turns the resulting implicit declaration into a hard error. Route every
+// call through an overflow-checked inline fallback instead.
+#include <stdlib.h>
+#include <stdint.h>
+
+static inline void *
+sc_porting_reallocarray(void *ptr, size_t nmemb, size_t size) {
+    if (nmemb && size > SIZE_MAX / nmemb) {
+        return NULL;
+    }
+    return realloc(ptr, nmemb * size);
+}
+
+#define reallocarray sc_porting_reallocarray
+
 #endif /* porting_h */
