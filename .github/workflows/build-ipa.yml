@@ -180,15 +180,21 @@ jobs:
           # Hand the stock build's object files to the linker as a raw
           # -filelist (see OTHER_LDFLAGS in the Xcode project); objects on the
           # link line cannot be skipped. One subdir per input archive keeps
-          # duplicate member basenames from colliding during extraction, and
+          # duplicate member basenames from colliding during extraction.
           # libprotobuf-lite is skipped because it recompiles the same sources
-          # as libprotobuf (duplicate symbols).
+          # as libprotobuf (duplicate symbols). libutf8_range.a is skipped
+          # because utf8_range's CMakeLists ALSO compiles utf8_range.c into
+          # the utf8_validity target ("add_library (utf8_validity
+          # utf8_validity.cc utf8_range.c)"), so libutf8_validity.a already
+          # carries that object; extracting libutf8_range.a too puts the same
+          # utf8_range_IsValid/utf8_range_ValidPrefix symbols on the filelist
+          # twice and the app link dies with "duplicate symbol".
           LIBDIR="$PWD/porting/libs/iphoneos/arm64"
           rm -f "$LIBDIR/libprotobuf.a"
           PROTOBJ="$LIBDIR/protobuf-objects"
           rm -rf "$PROTOBJ" && mkdir -p "$PROTOBJ"
           idx=0
-          for a in $(find "$PWD/build/protobuf-ios" -name '*.a' ! -name '*lite*'); do
+          for a in $(find "$PWD/build/protobuf-ios" -name '*.a' ! -name '*lite*' ! -name 'libutf8_range.a'); do
             idx=$((idx + 1))
             mkdir "$PROTOBJ/$idx"
             (cd "$PROTOBJ/$idx" && ar x "$a")
