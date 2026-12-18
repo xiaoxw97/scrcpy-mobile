@@ -59,7 +59,10 @@ final class RelayTransport {
         let params = NWParameters.tcp
         params.allowLocalEndpointReuse = true
         // 只监听回环：ADB 客户端连 127.0.0.1，外部也没必要接进来
-        params.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
+        params.requiredLocalEndpoint = NWEndpoint.hostPort(
+            host: NWEndpoint.Host.ipv4(IPv4Address.loopback),
+            port: NWEndpoint.Port.any
+        )
 
         guard let listener = try? NWListener(using: params) else {
             print("[RelayTransport] 本地监听端口创建失败")
@@ -108,7 +111,7 @@ final class RelayTransport {
         guard config.isValid else { return "中继配置不完整（域名/端口/设备名）" }
         guard let connection = makeRelayConnection(config) else { return "中继端口非法" }
 
-        return await withCheckedContinuation { continuation in
+        let result: String? = await withCheckedContinuation { continuation in
             let once = OnceFlag()
             connection.stateUpdateHandler = { state in
                 switch state {
@@ -134,6 +137,7 @@ final class RelayTransport {
                 }
             }
         }
+        return result
     }
 
     /// 停止某会话的隧道
@@ -298,7 +302,8 @@ final class RelayTransport {
             }
             self.receiveExactly(connection, len) { body in
                 guard let body = body,
-                      let obj = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else {
+                      let raw = try? JSONSerialization.jsonObject(with: body),
+                      let obj = raw as? [String: Any] else {
                     done(nil)
                     return
                 }
