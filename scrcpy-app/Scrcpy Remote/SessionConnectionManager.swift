@@ -98,6 +98,9 @@ typealias ActionConfirmationCallback = (ScrcpyAction, @escaping () -> Void) -> V
     
     /// 是否使用 Tailscale 连接
     @Published var isUsingTailscale: Bool = false
+
+    /// 是否使用自建中继隧道（和 Tailscale 一样，实际目标是 127.0.0.1:本地端口）
+    @Published var isUsingRelay: Bool = false
     
     /// Tailscale 本地转发端口（如果使用）
     @Published var tailscaleLocalPort: Int?
@@ -723,11 +726,13 @@ typealias ActionConfirmationCallback = (ScrcpyAction, @escaping () -> Void) -> V
             actualHost = info.host
             actualPort = info.port
             isUsingTailscale = info.isUsingTailscale
+            isUsingRelay = info.isUsingRelay
             tailscaleLocalPort = info.localForwardPort
         } else {
             actualHost = session.hostReal
             actualPort = session.port
             isUsingTailscale = false
+            isUsingRelay = false
             tailscaleLocalPort = nil
         }
         
@@ -750,6 +755,7 @@ typealias ActionConfirmationCallback = (ScrcpyAction, @escaping () -> Void) -> V
         actualHost = nil
         actualPort = nil
         isUsingTailscale = false
+        isUsingRelay = false
         tailscaleLocalPort = nil
         connectionStatus = ScrcpyStatusDisconnected
         isConnecting = false
@@ -882,8 +888,8 @@ typealias ActionConfirmationCallback = (ScrcpyAction, @escaping () -> Void) -> V
             )
         }
         
-        // 清理端口转发
-        if isUsingTailscale {
+        // 清理端口转发（Tailscale 与自建中继都要收掉本地监听）
+        if isUsingTailscale || isUsingRelay {
             SessionNetworking.shared.stopAllForwarding()
         }
 
@@ -1425,9 +1431,9 @@ typealias ActionConfirmationCallback = (ScrcpyAction, @escaping () -> Void) -> V
         // 如果通过 Tailscale 连接，使用 Tailscale 的本地转发地址作为设备序列号
         // 否则，使用原始的 host:port 作为设备序列号
         let adbSerial: String
-        if isUsingTailscale, let host = actualHost, let port = actualPort {
+        if (isUsingTailscale || isUsingRelay), let host = actualHost, let port = actualPort {
             adbSerial = "\(host):\(port)"
-            print("🔍 [SessionConnectionManager] ADB device serial (via Tailscale): \(adbSerial)")
+            print("🔍 [SessionConnectionManager] ADB device serial (via forward): \(adbSerial)")
         } else {
             adbSerial = "\(session.hostReal):\(session.port)"
             print("🔍 [SessionConnectionManager] ADB device serial: \(adbSerial)")

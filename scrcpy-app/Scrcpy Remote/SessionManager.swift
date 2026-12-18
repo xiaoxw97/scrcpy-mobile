@@ -253,6 +253,26 @@ enum SessionDeviceType: String, Codable, CaseIterable {
     @objc var port: String
     @objc var sessionName: String = ""
     @objc var useTailscale: Bool = false
+
+    /// 自建中继隧道（可选）：把安卓的 5555 端口经自建服务器搬到本机 127.0.0.1
+    @objc var useRelay: Bool = false
+    @objc var relayHost: String = ""
+    @objc var relayPort: String = ""
+    @objc var relayToken: String = ""
+    @objc var relayDevice: String = ""
+    @objc var relayInsecureTLS: Bool = false
+
+    /// 中继配置，字段不全时返回 nil
+    var relayConfig: RelayConfig? {
+        let config = RelayConfig(
+            host: relayHost.trimmingCharacters(in: .whitespaces),
+            port: Int(relayPort) ?? 0,
+            token: relayToken,
+            device: relayDevice.trimmingCharacters(in: .whitespaces),
+            insecure: relayInsecureTLS
+        )
+        return config.isValid ? config : nil
+    }
     
     var hostReal: String {
         get {
@@ -346,6 +366,14 @@ enum SessionDeviceType: String, Codable, CaseIterable {
         self.deviceId = try container.decodeIfPresent(UUID.self, forKey: .deviceId) ?? self.id
         self.sessionName = try container.decodeIfPresent(String.self, forKey: .sessionName) ?? ""
         self.useTailscale = try container.decodeIfPresent(Bool.self, forKey: .useTailscale) ?? false
+
+        // 自建中继隧道的配置（老会话没有这些字段，用默认值）
+        self.useRelay = try container.decodeIfPresent(Bool.self, forKey: .useRelay) ?? false
+        self.relayHost = try container.decodeIfPresent(String.self, forKey: .relayHost) ?? ""
+        self.relayPort = try container.decodeIfPresent(String.self, forKey: .relayPort) ?? ""
+        self.relayToken = try container.decodeIfPresent(String.self, forKey: .relayToken) ?? ""
+        self.relayDevice = try container.decodeIfPresent(String.self, forKey: .relayDevice) ?? ""
+        self.relayInsecureTLS = try container.decodeIfPresent(Bool.self, forKey: .relayInsecureTLS) ?? false
         
         // Decode nested objects with error handling
         do {

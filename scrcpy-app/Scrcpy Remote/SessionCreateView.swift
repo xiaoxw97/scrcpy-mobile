@@ -28,6 +28,13 @@ struct SessionCreateView: View {
     @State private var selectedVolumeScale: Double = 1.0
     // Local state for toggles that control show/hide to ensure UI refresh
     @State private var useTailscale: Bool = false
+    // 自建中继隧道
+    @State private var useRelay: Bool = false
+    @State private var relayHostInput: String = ""
+    @State private var relayPortInput: String = "27443"
+    @State private var relayTokenInput: String = ""
+    @State private var relayDeviceInput: String = ""
+    @State private var relayInsecure: Bool = false
     @State private var enableVNCaudio: Bool = false
     @State private var enableADBaudio: Bool = false
     @State private var startNewDisplay: Bool = false
@@ -76,6 +83,12 @@ struct SessionCreateView: View {
         _selectedVolumeScale = State(initialValue: sessionModel.adbOptions.volumeScale)
         // Initialize toggle states
         _useTailscale = State(initialValue: sessionModel.useTailscale)
+        _useRelay = State(initialValue: sessionModel.useRelay)
+        _relayHostInput = State(initialValue: sessionModel.relayHost)
+        _relayPortInput = State(initialValue: sessionModel.relayPort.isEmpty ? "27443" : sessionModel.relayPort)
+        _relayTokenInput = State(initialValue: sessionModel.relayToken)
+        _relayDeviceInput = State(initialValue: sessionModel.relayDevice)
+        _relayInsecure = State(initialValue: sessionModel.relayInsecureTLS)
         _enableVNCaudio = State(initialValue: sessionModel.vncOptions.enableAudio)
         _enableADBaudio = State(initialValue: sessionModel.adbOptions.enableAudio)
         _startNewDisplay = State(initialValue: sessionModel.adbOptions.startNewDisplay)
@@ -144,6 +157,39 @@ struct SessionCreateView: View {
                     
                     if effectiveDeviceType == .adb {
                         Toggle("Force Connect ADB Forward", isOn: $sessionModel.adbOptions.forceAdbForward)
+                    }
+
+                    // ---- 自建中继隧道（TLS）：把手机的 adb 5555 经自己的服务器搬过来 ----
+                    Toggle("Connect via Self-hosted Relay", isOn: $useRelay.animation())
+                        .onChange(of: useRelay) { newValue in
+                            sessionModel.useRelay = newValue
+                            if newValue {
+                                if useTailscale {
+                                    useTailscale = false
+                                    sessionModel.useTailscale = false
+                                }
+                                // 中继固定转发安卓的 5555；端口留空会被判成 VNC
+                                if portInput.isEmpty {
+                                    portInput = "5555"
+                                }
+                            }
+                        }
+
+                    if useRelay {
+                        TextField("Relay Host (domain or IP)", text: $relayHostInput)
+                            .textContentType(.URL)
+                            .autocorrectionDisabled()
+                            .autocapitalization(.none)
+                        TextField("Relay TLS Port", text: $relayPortInput)
+                            .keyboardType(.numberPad)
+                        TextField("Device Name (same as the phone)", text: $relayDeviceInput)
+                            .autocorrectionDisabled()
+                            .autocapitalization(.none)
+                        SecureField("Relay Token", text: $relayTokenInput)
+                        Toggle("Allow Self-signed Certificate", isOn: $relayInsecure)
+                        Text("The relay carries the ADB link to adb port 5555 on the phone. Host/Port above only decide ADB vs VNC mode.")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
                     }
                 }
                 
@@ -388,6 +434,12 @@ struct SessionCreateView: View {
 
                 // Initialize toggle state variables
                 useTailscale = sessionModel.useTailscale
+                useRelay = sessionModel.useRelay
+                relayHostInput = sessionModel.relayHost
+                relayPortInput = sessionModel.relayPort.isEmpty ? "27443" : sessionModel.relayPort
+                relayTokenInput = sessionModel.relayToken
+                relayDeviceInput = sessionModel.relayDevice
+                relayInsecure = sessionModel.relayInsecureTLS
                 enableVNCaudio = sessionModel.vncOptions.enableAudio
                 enableADBaudio = sessionModel.adbOptions.enableAudio
                 startNewDisplay = sessionModel.adbOptions.startNewDisplay
@@ -613,6 +665,13 @@ struct SessionCreateView: View {
     private func syncInputsToSessionModel() {
         sessionModel.host = hostInput.trimmingCharacters(in: .whitespacesAndNewlines)
         sessionModel.port = portInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        // 中继配置
+        sessionModel.useRelay = useRelay
+        sessionModel.relayHost = relayHostInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        sessionModel.relayPort = relayPortInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        sessionModel.relayToken = relayTokenInput
+        sessionModel.relayDevice = relayDeviceInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        sessionModel.relayInsecureTLS = relayInsecure
     }
     
     private func applyForceVNCMode() {

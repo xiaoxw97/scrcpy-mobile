@@ -224,6 +224,11 @@ struct ConnectionStatusView: View {
             if displaySession.sessionModel.useTailscale {
                 tailscaleIndicator
             }
+
+            // 自建中继指示器
+            if displaySession.sessionModel.useRelay {
+                relayIndicator
+            }
         }
     }
     
@@ -286,6 +291,29 @@ struct ConnectionStatusView: View {
         )
     }
     
+    // MARK: - Relay Indicator
+    private var relayIndicator: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "lock.shield")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundColor(.purple)
+
+            Text("Relay TLS")
+                .font(.system(size: 12, weight: .medium, design: .rounded))
+                .foregroundColor(.purple)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .background(
+            RoundedRectangle(cornerRadius: 12)
+                .fill(Color.purple.opacity(0.15))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12)
+                        .stroke(Color.purple.opacity(0.3), lineWidth: 1)
+                )
+        )
+    }
+
     // MARK: - Connection Animation Section
     private var connectionAnimationSection: some View {
         VStack(spacing: 10) {

@@ -15,9 +15,13 @@ struct NetworkConnectionInfo {
     let originalHost: String
     let originalPort: String
     let localForwardPort: Int?
-    
+    /// 是否走了自建中继隧道
+    var isUsingRelay: Bool = false
+
     var description: String {
-        if isUsingTailscale, let forwardPort = localForwardPort {
+        if isUsingRelay, let forwardPort = localForwardPort {
+            return "Relay: \(originalHost):\(originalPort) -> 127.0.0.1:\(forwardPort)"
+        } else if isUsingTailscale, let forwardPort = localForwardPort {
             return "Tailscale: \(originalHost):\(originalPort) -> 127.0.0.1:\(forwardPort)"
         } else {
             return "Direct: \(host):\(port)"
@@ -36,6 +40,9 @@ class SessionNetworking {
     // Track active sessions and their port forwards
     private var activeSessionForwards: [UUID: (host: String, port: Int, localPort: Int)] = [:]
 
+    // 走自建中继的会话（这些没有 Tailscale 的 forward 记录）
+    private var activeRelayForwards = Set<UUID>()
+
     // Status callback for UI updates (e.g., "Regenerating auth key...")
     var statusUpdateCallback: ((String) -> Void)?
 
@@ -49,7 +56,17 @@ class SessionNetworking {
     func getConnectionInfo(for session: ScrcpySessionModel) async -> NetworkConnectionInfo? {
         let originalHost = session.hostReal
         let originalPort = session.port
-        
+
+        // 自建中继优先：开了就完全走自己的服务器，和 Tailscale 二选一
+        if session.useRelay {
+            return await setupRelayConnection(
+                sessionId: session.id,
+                config: session.relayConfig,
+                originalHost: originalHost,
+                originalPort: originalPort
+            )
+        }
+
         // If not using Tailscale, return direct connection
         guard session.useTailscale else {
             return NetworkConnectionInfo(
@@ -74,6 +91,13 @@ class SessionNetworking {
     /// - Parameter sessionId: The session ID
     /// - Returns: true if successful or no forwarding was active
     func stopForwarding(for sessionId: UUID) -> Bool {
+        // 中继隧道：关掉本地监听与所有中继连接
+        if activeRelayForwards.remove(sessionId) != nil {
+            RelayTransport.shared.stopForward(sessionId: sessionId)
+            print("[SessionNetworking] Stopped relay tunnel for session \(sessionId)")
+            return true
+        }
+
         guard let forward = activeSessionForwards[sessionId] else {
             // No active forwarding for this session
             return true
@@ -98,6 +122,11 @@ class SessionNetworking {
     /// Stop all active port forwards
     /// - Returns: true if successful
     func stopAllForwarding() -> Bool {
+        for sessionId in Array(activeRelayForwards) {
+            _ = stopForwarding(for: sessionId)
+        }
+        RelayTransport.shared.stopAll()
+
         let sessionIds = Array(activeSessionForwards.keys)
         var allSuccess = true
         
@@ -117,7 +146,51 @@ class SessionNetworking {
     }
     
     // MARK: - Private Methods
-    
+
+    /// 自建中继隧道：在 127.0.0.1 上开一个随机端口，ADB 客户端连它即可
+    private func setupRelayConnection(
+        sessionId: UUID,
+        config: RelayConfig?,
+        originalHost: String,
+        originalPort: String
+    ) async -> NetworkConnectionInfo? {
+        guard let config = config else {
+            print("[SessionNetworking] Relay config incomplete")
+            statusUpdateCallback?("Relay config incomplete (host/port/device)")
+            return nil
+        }
+
+        statusUpdateCallback?("Connecting to relay...")
+
+        // 先只做 TCP+TLS 握手，好给出「证书不对 / 连不上」这类可读的错误
+        if let error = await RelayTransport.shared.preflight(config: config) {
+            print("[SessionNetworking] Relay preflight failed: \(error)")
+            statusUpdateCallback?(error)
+            return nil
+        }
+
+        // 同一会话重复连接时先清掉旧监听
+        _ = stopForwarding(for: sessionId)
+
+        guard let localPort = await RelayTransport.shared.startForward(config: config, sessionId: sessionId) else {
+            print("[SessionNetworking] Relay local listener failed")
+            statusUpdateCallback?("Relay local port failed")
+            return nil
+        }
+
+        activeRelayForwards.insert(sessionId)
+        statusUpdateCallback?("Connected via relay")
+
+        return NetworkConnectionInfo(
+            host: "127.0.0.1",
+            port: String(localPort),
+            isUsingTailscale: false,
+            originalHost: originalHost,
+            originalPort: originalPort,
+            localForwardPort: localPort,
+            isUsingRelay: true
+        )
+    }
     /// Set up Tailscale connection and port forwarding
     private func setupTailscaleConnection(sessionId: UUID, remoteHost: String, remotePort: Int) async -> NetworkConnectionInfo? {
         let manager = TailscaleManager.shared
