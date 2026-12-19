@@ -44,6 +44,9 @@ jobs:
       # ---------- porting static libraries ----------
       - name: Build libadb-full.a (ADB protocol)
         env:
+          # Homebrew 的自动更新/清理会牵扯到 protobuf 之类的 keg，CI 里关掉更稳
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
           # Homebrew's prefix is not in CMake's default search path on all
           # cmake distributions; android-tools configure resolves fmt and
           # protobuf from there. porting/host-prefix carries the host
@@ -56,7 +59,13 @@ jobs:
           # protoc CLI zip only ships bin/ + include/). adb-mobile's
           # check-protobuf-version pins exactly 28.3.
           brew install fmt
-          brew unlink protobuf || true
+          # Unlink brew's protobuf so CMake keeps resolving the host prefix
+          # built below. Newer runner images no longer preinstall it, and
+          # `brew unlink protobuf` then aborts with
+          # "Error: No such keg: /opt/homebrew/Cellar/protobuf" — harmless
+          # but noisy in the log, so swallow both the message and a missing
+          # protobuf (nothing here needs brew's copy).
+          brew unlink protobuf >/dev/null 2>&1 || true
           # Recent Homebrew rejects `brew install ./formula.rb` ("Invalid tap
           # name: './external'"), so build host protobuf 28.3 from the
           # submodule source instead of installing the bundled brew formula.
