@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import Network
 
 /// Result of network configuration resolution
 struct NetworkConnectionInfo {
@@ -56,6 +57,39 @@ class SessionNetworking {
     func getConnectionInfo(for session: ScrcpySessionModel) async -> NetworkConnectionInfo? {
         let originalHost = session.hostReal
         let originalPort = session.port
+
+        // 智能连接：优先 WiFi 直连，直连不通再切到自建中继（仅 ADB 会话有意义）
+        if session.smartConnect, session.deviceType == .adb {
+            if let relayConfig = session.relayConfig {
+                statusUpdateCallback?("Smart connect: checking Wi-Fi direct...")
+                let directPort = UInt16(originalPort) ?? 5555
+
+                if await probeDirectConnection(host: originalHost, port: directPort) {
+                    print("[SessionNetworking] Smart connect: Wi-Fi direct is reachable, using direct")
+                    statusUpdateCallback?("Connected via Wi-Fi direct")
+                    return NetworkConnectionInfo(
+                        host: originalHost,
+                        port: originalPort,
+                        isUsingTailscale: false,
+                        originalHost: originalHost,
+                        originalPort: originalPort,
+                        localForwardPort: nil
+                    )
+                }
+
+                print("[SessionNetworking] Smart connect: Wi-Fi direct unreachable, falling back to relay")
+                statusUpdateCallback?("Wi-Fi direct failed, switching to relay...")
+                return await setupRelayConnection(
+                    sessionId: session.id,
+                    config: relayConfig,
+                    originalHost: originalHost,
+                    originalPort: originalPort
+                )
+            } else {
+                print("[SessionNetworking] Smart connect enabled but relay config incomplete, using Wi-Fi direct only")
+                statusUpdateCallback?("Smart connect: relay not configured, using Wi-Fi direct")
+            }
+        }
 
         // 自建中继优先：开了就完全走自己的服务器，和 Tailscale 二选一
         if session.useRelay {
@@ -146,6 +180,47 @@ class SessionNetworking {
     }
     
     // MARK: - Private Methods
+
+    /// 快速探测目标 TCP 端口是否可连（带超时）。
+    /// 智能连接用它判断 WiFi 直连是否可用，避免直连卡住太久才回退中继。
+    private func probeDirectConnection(host: String, port: UInt16, timeout: TimeInterval = 3.0) async -> Bool {
+        guard let nwPort = NWEndpoint.Port(rawValue: port) else { return false }
+
+        return await withCheckedContinuation { continuation in
+            let queue = DispatchQueue(label: "SessionNetworking.smartConnectProbe")
+            let connection = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: .tcp)
+            let lock = NSLock()
+            var finished = false
+
+            func finish(_ reachable: Bool) {
+                lock.lock()
+                if finished {
+                    lock.unlock()
+                    return
+                }
+                finished = true
+                lock.unlock()
+                connection.cancel()
+                continuation.resume(returning: reachable)
+            }
+
+            connection.stateUpdateHandler = { state in
+                switch state {
+                case .ready:
+                    finish(true)
+                case .failed, .cancelled:
+                    finish(false)
+                default:
+                    break
+                }
+            }
+
+            connection.start(queue: queue)
+            queue.asyncAfter(deadline: .now() + timeout) {
+                finish(false)
+            }
+        }
+    }
 
     /// 自建中继隧道：在 127.0.0.1 上开一个随机端口，ADB 客户端连它即可
     private func setupRelayConnection(

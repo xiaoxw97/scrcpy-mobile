@@ -220,14 +220,16 @@ struct ConnectionStatusView: View {
                 .foregroundColor(.white)
                 .multilineTextAlignment(.center)
             
-            // Tailscale 连接指示器
-            if displaySession.sessionModel.useTailscale {
-                tailscaleIndicator
+            // 当前实际连接方式（WiFi 直连 / 服务器中继 / Tailscale）
+            if let badge = activeConnectionBadge {
+                connectionModeIndicator(badge)
             }
 
-            // 自建中继指示器
-            if displaySession.sessionModel.useRelay {
-                relayIndicator
+            // 智能连接策略提示
+            if displaySession.sessionModel.smartConnect {
+                Text("Smart Connect: Wi-Fi direct first, relay fallback")
+                    .font(.system(size: 11))
+                    .foregroundColor(.white.opacity(0.6))
             }
         }
     }
@@ -267,49 +269,46 @@ struct ConnectionStatusView: View {
             )
     }
     
-    // MARK: - Tailscale Indicator
-    private var tailscaleIndicator: some View {
-        HStack(spacing: 6) {
-            // Tailscale 图标
-            Image(systemName: "network")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundColor(.blue)
-            
-            Text("Tailscale")
-                .font(.system(size: 12, weight: .medium, design: .rounded))
-                .foregroundColor(.blue)
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 4)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .fill(Color.blue.opacity(0.15))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12)
-                        .stroke(Color.blue.opacity(0.3), lineWidth: 1)
-                )
-        )
+    // MARK: - Connection Mode Indicator
+    private struct ConnectionModeBadge {
+        let text: String
+        let icon: String
+        let color: Color
     }
-    
-    // MARK: - Relay Indicator
-    private var relayIndicator: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "lock.shield")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundColor(.purple)
 
-            Text("Relay TLS")
+    /// 以连接管理器里实际生效的方式为准，而不是会话里的配置，
+    /// 这样智能连接回退到中继时用户能看到真实结果
+    private var activeConnectionBadge: ConnectionModeBadge? {
+        if connectionManager.isUsingRelay {
+            return ConnectionModeBadge(text: "Server Relay (TLS)", icon: "lock.shield", color: .purple)
+        }
+        if connectionManager.isUsingTailscale {
+            return ConnectionModeBadge(text: "Tailscale", icon: "network", color: .blue)
+        }
+        if displaySession.deviceType == "adb" && (connectionManager.isConnecting || connectionManager.actualHost != nil) {
+            return ConnectionModeBadge(text: "Wi-Fi Direct", icon: "wifi", color: .green)
+        }
+        return nil
+    }
+
+    private func connectionModeIndicator(_ badge: ConnectionModeBadge) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: badge.icon)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundColor(badge.color)
+
+            Text(badge.text)
                 .font(.system(size: 12, weight: .medium, design: .rounded))
-                .foregroundColor(.purple)
+                .foregroundColor(badge.color)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 4)
         .background(
             RoundedRectangle(cornerRadius: 12)
-                .fill(Color.purple.opacity(0.15))
+                .fill(badge.color.opacity(0.15))
                 .overlay(
                     RoundedRectangle(cornerRadius: 12)
-                        .stroke(Color.purple.opacity(0.3), lineWidth: 1)
+                        .stroke(badge.color.opacity(0.3), lineWidth: 1)
                 )
         )
     }
@@ -477,6 +476,9 @@ struct ConnectionStatusView: View {
     private var defaultStatusMessage: String {
         switch connectionStatus {
         case ScrcpyStatusConnecting:
+            if connectionManager.isUsingRelay {
+                return "Establishing connection through the relay server..."
+            }
             return "Establishing network connection to \(displaySession.sessionModel.hostReal):\(displaySession.sessionModel.port)"
         case ScrcpyStatusADBConnected:
             return "ADB protocol connection established successfully"

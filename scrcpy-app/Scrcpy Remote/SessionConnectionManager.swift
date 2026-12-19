@@ -630,6 +630,11 @@ typealias ActionConfirmationCallback = (ScrcpyAction, @escaping () -> Void) -> V
                         print("🔌 [SessionConnectionManager] Using direct connection: \(finalConnectionInfo.host):\(finalConnectionInfo.port)")
                     }
 
+                    // 经服务器中继时使用独立的屏幕参数（留空的项沿用 WiFi 直连设置）
+                    if finalConnectionInfo.isUsingRelay {
+                        self.applyRelayScreenOptions(session.relayScreenOptions, to: &sessionDict)
+                    }
+
                     // Clear the status callback as we're done with network setup
                     SessionNetworking.shared.statusUpdateCallback = nil
 
@@ -688,6 +693,23 @@ typealias ActionConfirmationCallback = (ScrcpyAction, @escaping () -> Void) -> V
         }
     }
     
+    /// 服务器（中继）连接的屏幕参数覆盖 WiFi 直连的设置；留空的项沿用直连值
+    private func applyRelayScreenOptions(_ options: RelayScreenOptions, to sessionDict: inout [String: Any]) {
+        guard var adbOptions = sessionDict["adbOptions"] as? [String: Any] else { return }
+
+        let maxScreenSize = options.maxScreenSize.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !maxScreenSize.isEmpty { adbOptions["maxScreenSize"] = maxScreenSize }
+
+        let bitRate = options.bitRate.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !bitRate.isEmpty { adbOptions["bitRate"] = bitRate }
+
+        let maxFPS = options.maxFPS.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !maxFPS.isEmpty { adbOptions["maxFPS"] = maxFPS }
+
+        sessionDict["adbOptions"] = adbOptions
+        print("🖥️ [SessionConnectionManager] Relay screen options applied: size=\(maxScreenSize.isEmpty ? "inherit" : maxScreenSize), bitrate=\(bitRate.isEmpty ? "inherit" : bitRate), fps=\(maxFPS.isEmpty ? "inherit" : maxFPS)")
+    }
+
     /// 处理连接错误
     /// - Parameters:
     ///   - title: 错误标题

@@ -30,6 +30,8 @@ struct SessionCreateView: View {
     @State private var useTailscale: Bool = false
     // 自建中继隧道
     @State private var useRelay: Bool = false
+    // 智能连接：优先 WiFi 直连，失败回退中继
+    @State private var smartConnect: Bool = false
     @State private var relayHostInput: String = ""
     @State private var relayPortInput: String = "27443"
     @State private var relayTokenInput: String = ""
@@ -39,6 +41,11 @@ struct SessionCreateView: View {
     @State private var enableADBaudio: Bool = false
     @State private var startNewDisplay: Bool = false
     private let isEditMode: Bool
+
+    /// 服务器（中继）参数是否需要展示：固定走中继或智能连接回退都需要
+    private var isRelayConfigured: Bool {
+        useRelay || smartConnect
+    }
     
     // Check if ADB is auto-selected based on input (not forced by user)
     private var isADBAutoSelected: Bool {
@@ -84,6 +91,7 @@ struct SessionCreateView: View {
         // Initialize toggle states
         _useTailscale = State(initialValue: sessionModel.useTailscale)
         _useRelay = State(initialValue: sessionModel.useRelay)
+        _smartConnect = State(initialValue: sessionModel.smartConnect)
         _relayHostInput = State(initialValue: sessionModel.relayHost)
         _relayPortInput = State(initialValue: sessionModel.relayPort.isEmpty ? "27443" : sessionModel.relayPort)
         _relayTokenInput = State(initialValue: sessionModel.relayToken)
@@ -159,23 +167,53 @@ struct SessionCreateView: View {
                         Toggle("Force Connect ADB Forward", isOn: $sessionModel.adbOptions.forceAdbForward)
                     }
 
-                    // ---- 自建中继隧道（TLS）：把手机的 adb 5555 经自己的服务器搬过来 ----
-                    Toggle("Connect via Self-hosted Relay", isOn: $useRelay.animation())
-                        .onChange(of: useRelay) { newValue in
-                            sessionModel.useRelay = newValue
-                            if newValue {
-                                if useTailscale {
-                                    useTailscale = false
-                                    sessionModel.useTailscale = false
-                                }
-                                // 中继固定转发安卓的 5555；端口留空会被判成 VNC
-                                if portInput.isEmpty {
-                                    portInput = "5555"
+                    // ---- 智能连接：优先 WiFi 直连，直连不通再切到自建中继 ----
+                    if effectiveDeviceType == .adb {
+                        Toggle("Smart Connect (Wi-Fi direct first, relay fallback)", isOn: $smartConnect.animation())
+                            .onChange(of: smartConnect) { newValue in
+                                sessionModel.smartConnect = newValue
+                                if newValue {
+                                    // 智能连接自己决定用直连还是中继，不再固定走中继/Tailscale
+                                    if useRelay {
+                                        useRelay = false
+                                        sessionModel.useRelay = false
+                                    }
+                                    if useTailscale {
+                                        useTailscale = false
+                                        sessionModel.useTailscale = false
+                                    }
+                                    if portInput.isEmpty {
+                                        portInput = "5555"
+                                    }
                                 }
                             }
-                        }
 
-                    if useRelay {
+                        if smartConnect {
+                            Text("Tries Wi-Fi direct to the Host/Port first. If the device is unreachable, the session switches to the relay server automatically.")
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+
+                    // ---- 自建中继隧道（TLS）：把手机的 adb 5555 经自己的服务器搬过来 ----
+                    if !smartConnect {
+                        Toggle("Connect via Self-hosted Relay", isOn: $useRelay.animation())
+                            .onChange(of: useRelay) { newValue in
+                                sessionModel.useRelay = newValue
+                                if newValue {
+                                    if useTailscale {
+                                        useTailscale = false
+                                        sessionModel.useTailscale = false
+                                    }
+                                    // 中继固定转发安卓的 5555；端口留空会被判成 VNC
+                                    if portInput.isEmpty {
+                                        portInput = "5555"
+                                    }
+                                }
+                            }
+                    }
+
+                    if isRelayConfigured {
                         TextField("Relay Host (domain or IP)", text: $relayHostInput)
                             .textContentType(.URL)
                             .autocorrectionDisabled()
@@ -242,7 +280,12 @@ struct SessionCreateView: View {
                     }
                 }
                 if effectiveDeviceType == .adb {
-                    Section(header: Text("ADB Session Options")) {
+                    Section(header: Text(isRelayConfigured ? "ADB Session Options · Wi-Fi Direct" : "ADB Session Options")) {
+                        if isRelayConfigured {
+                            Text("Screen settings used when connecting over Wi-Fi direct.")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
                         TextField("Max Screen Size", text: $sessionModel.adbOptions.maxScreenSize)
                             .keyboardType(.numberPad)
                         TextField("Bit Rate, Default: 4M or 4000K", text: $sessionModel.adbOptions.bitRate)
@@ -395,7 +438,31 @@ struct SessionCreateView: View {
                         }
                     }
                 }
-                
+
+                // 服务器（中继）连接使用独立的一套屏幕参数
+                if effectiveDeviceType == .adb && isRelayConfigured {
+                    Section(
+                        header: Text("ADB Session Options · Server Relay"),
+                        footer: Text("Used only when the session goes through the relay server. Leave a field blank to reuse the Wi-Fi direct value.")
+                    ) {
+                        TextField("Max Screen Size", text: $sessionModel.relayScreenOptions.maxScreenSize)
+                            .keyboardType(.numberPad)
+                        TextField("Bit Rate, e.g. 2M or 2000K", text: $sessionModel.relayScreenOptions.bitRate)
+                            .autocapitalization(.none)
+                            .autocorrectionDisabled(true)
+                            .onChange(of: sessionModel.relayScreenOptions.bitRate) { newValue in
+                                if !newValue.isEmpty {
+                                    let filteredValue = filterBitRateInput(newValue)
+                                    if filteredValue != newValue {
+                                        sessionModel.relayScreenOptions.bitRate = filteredValue
+                                    }
+                                }
+                            }
+                        TextField("Max FPS, Default: 60", text: $sessionModel.relayScreenOptions.maxFPS)
+                            .keyboardType(.numberPad)
+                    }
+                }
+
                 Section {
                     Button(action: {
                         // Validate session before saving (using current input values)
@@ -435,6 +502,7 @@ struct SessionCreateView: View {
                 // Initialize toggle state variables
                 useTailscale = sessionModel.useTailscale
                 useRelay = sessionModel.useRelay
+                smartConnect = sessionModel.smartConnect
                 relayHostInput = sessionModel.relayHost
                 relayPortInput = sessionModel.relayPort.isEmpty ? "27443" : sessionModel.relayPort
                 relayTokenInput = sessionModel.relayToken
@@ -620,6 +688,29 @@ struct SessionCreateView: View {
                 validationErrorMessage = NSLocalizedString("Please enter a valid max screen size.", comment: "Validation: invalid max screen size")
                 return false
             }
+
+            // 服务器（中继）屏幕参数：留空表示沿用直连值
+            if !sessionModel.relayScreenOptions.maxScreenSize.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+               !isValidPositiveInteger(sessionModel.relayScreenOptions.maxScreenSize) {
+                validationErrorMessage = NSLocalizedString("Please enter a valid relay max screen size.", comment: "Validation: invalid relay max screen size")
+                return false
+            }
+
+            if !sessionModel.relayScreenOptions.maxFPS.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+               !isValidPositiveInteger(sessionModel.relayScreenOptions.maxFPS) {
+                validationErrorMessage = NSLocalizedString("Please enter a valid relay max FPS value.", comment: "Validation: invalid relay fps")
+                return false
+            }
+
+            // 固定中继或智能连接都需要完整的中继配置
+            if isRelayConfigured &&
+               (relayHostInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                relayPortInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                relayDeviceInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                relayTokenInput.isEmpty) {
+                validationErrorMessage = NSLocalizedString("Relay host, TLS port, device name and token are required for smart connect / relay.", comment: "Validation: relay config incomplete")
+                return false
+            }
         }
         
         // Check Tailscale configuration
@@ -667,6 +758,7 @@ struct SessionCreateView: View {
         sessionModel.port = portInput.trimmingCharacters(in: .whitespacesAndNewlines)
         // 中继配置
         sessionModel.useRelay = useRelay
+        sessionModel.smartConnect = smartConnect
         sessionModel.relayHost = relayHostInput.trimmingCharacters(in: .whitespacesAndNewlines)
         sessionModel.relayPort = relayPortInput.trimmingCharacters(in: .whitespacesAndNewlines)
         sessionModel.relayToken = relayTokenInput

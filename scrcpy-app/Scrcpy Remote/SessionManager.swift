@@ -222,6 +222,24 @@ struct ADBSessionOptions: Codable, Identifiable {
     }
 }
 
+/// 服务器（中继）连接专用的屏幕参数。
+/// WiFi 直连和经服务器中继走的是两条完全不同的网络路径，屏幕参数分开配置；
+/// 留空的字段在连接时沿用 WiFi 直连（adbOptions）的对应值。
+struct RelayScreenOptions: Codable {
+    var maxScreenSize: String = ""
+    var bitRate: String = ""
+    var maxFPS: String = ""
+
+    init() { }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.maxScreenSize = try container.decodeIfPresent(String.self, forKey: .maxScreenSize) ?? ""
+        self.bitRate = try container.decodeIfPresent(String.self, forKey: .bitRate) ?? ""
+        self.maxFPS = try container.decodeIfPresent(String.self, forKey: .maxFPS) ?? ""
+    }
+}
+
 // Enum for device types
 enum SessionDeviceType: String, Codable, CaseIterable {
     case vnc = "vnc"
@@ -261,6 +279,12 @@ enum SessionDeviceType: String, Codable, CaseIterable {
     @objc var relayToken: String = ""
     @objc var relayDevice: String = ""
     @objc var relayInsecureTLS: Bool = false
+
+    /// 智能连接：优先用 WiFi 直连（adb over TCP），直连不通时自动切到自建中继
+    @objc var smartConnect: Bool = false
+
+    /// 服务器（中继）连接专用的屏幕参数，和 WiFi 直连分开配置
+    var relayScreenOptions = RelayScreenOptions()
 
     /// 中继配置，字段不全时返回 nil
     var relayConfig: RelayConfig? {
@@ -374,6 +398,10 @@ enum SessionDeviceType: String, Codable, CaseIterable {
         self.relayToken = try container.decodeIfPresent(String.self, forKey: .relayToken) ?? ""
         self.relayDevice = try container.decodeIfPresent(String.self, forKey: .relayDevice) ?? ""
         self.relayInsecureTLS = try container.decodeIfPresent(Bool.self, forKey: .relayInsecureTLS) ?? false
+
+        // 智能连接与服务器（中继）屏幕参数（老会话没有这些字段，用默认值）
+        self.smartConnect = try container.decodeIfPresent(Bool.self, forKey: .smartConnect) ?? false
+        self.relayScreenOptions = try container.decodeIfPresent(RelayScreenOptions.self, forKey: .relayScreenOptions) ?? RelayScreenOptions()
         
         // Decode nested objects with error handling
         do {
